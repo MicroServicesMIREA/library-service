@@ -54,6 +54,8 @@ jobs:
 
       - name: Run tests
         working-directory: ${{ env.SERVICE_DIR }}
+        env:
+          PYTHONPATH: ${{ env.SERVICE_DIR }}
         run: pytest
 
   build-and-push-to-dockerhub:
@@ -87,4 +89,3 @@ jobs:
       - name: Push tag to DockerHub
         run: |
           docker push ${{ secrets.DOCKER_USERNAME }}/library-service:latest
-
