@@ -1,0 +1,91 @@
+name: library-service CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci-tests:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: library_user
+          POSTGRES_PASSWORD: library_password
+          POSTGRES_DB: library_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U library_user -d library_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql://library_user:library_password@localhost:5432/library_db
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine service directory
+        id: service_dir
+        run: |
+          if [ -d "library-service" ]; then
+            echo "SERVICE_DIR=library-service" >> $GITHUB_ENV
+          else
+            echo "SERVICE_DIR=." >> $GITHUB_ENV
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        working-directory: ${{ env.SERVICE_DIR }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        working-directory: ${{ env.SERVICE_DIR }}
+        env:
+          PYTHONPATH: ${{ env.SERVICE_DIR }}
+        run: pytest
+
+  build-and-push-to-dockerhub:
+    name: Build and Push to DockerHub
+    runs-on: ubuntu-latest
+    needs: ci-tests
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Determine service directory
+        id: service_dir
+        run: |
+          if [ -d "library-service" ]; then
+            echo "SERVICE_DIR=library-service" >> $GITHUB_ENV
+          else
+            echo "SERVICE_DIR=." >> $GITHUB_ENV
+          fi
+
+      - name: Build docker image
+        working-directory: ${{ env.SERVICE_DIR }}
+        run: |
+          docker build . --file Dockerfile --tag ${{ secrets.DOCKER_USERNAME }}/library-service:latest
+
+      - name: Log in to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Push tag to DockerHub
+        run: |
+          docker push ${{ secrets.DOCKER_USERNAME }}/library-service:latest
